@@ -19,7 +19,32 @@ const finalY = (doc, fallback) =>
  * Genera una "Liquidación de Remuneraciones" formal en PDF: datos del emisor,
  * identificación del trabajador, haberes, descuentos, líquido y firmas.
  */
-export function generarLiquidacionPDF(payroll, company, employee) {
+/** Carga el logo como data URL para poder incrustarlo en el PDF. */
+export async function cargarLogo(ruta) {
+  if (!ruta) return null
+  try {
+    const respuesta = await fetch(ruta)
+    if (!respuesta.ok) return null
+    const blob = await respuesta.blob()
+    const dataUrl = await new Promise((listo, falla) => {
+      const lector = new FileReader()
+      lector.onload = () => listo(lector.result)
+      lector.onerror = falla
+      lector.readAsDataURL(blob)
+    })
+    const imagen = await new Promise((listo, falla) => {
+      const i = new Image()
+      i.onload = () => listo(i)
+      i.onerror = falla
+      i.src = dataUrl
+    })
+    return { dataUrl, ancho: imagen.naturalWidth, alto: imagen.naturalHeight }
+  } catch {
+    return null
+  }
+}
+
+export function generarLiquidacionPDF(payroll, company, employee, logo = null) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const M = 14
   const ANCHO = 210 - M * 2
@@ -31,10 +56,28 @@ export function generarLiquidacionPDF(payroll, company, employee) {
   doc.setFillColor(...SLATE)
   doc.rect(M, 12, ANCHO, 24, 'F')
 
+  // Logo dentro de una caja blanca para que se lea sobre la barra oscura
+  let xTexto = M + 4
+  if (logo?.dataUrl && logo.ancho > 0 && logo.alto > 0) {
+    try {
+      const caja = { x: M + 4, y: 15, w: 24, h: 18 }
+      doc.setFillColor(255, 255, 255)
+      doc.rect(caja.x - 1, caja.y - 1, caja.w + 2, caja.h + 2, 'F')
+      const escala = Math.min(caja.w / logo.ancho, caja.h / logo.alto)
+      const ancho = logo.ancho * escala
+      const alto = logo.alto * escala
+      doc.addImage(logo.dataUrl, 'PNG',
+        caja.x + (caja.w - ancho) / 2, caja.y + (caja.h - alto) / 2, ancho, alto, undefined, 'FAST')
+      xTexto = caja.x + caja.w + 5
+    } catch {
+      xTexto = M + 4
+    }
+  }
+
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(12)
-  doc.text(razonSocial, M + 4, 20)
+  doc.text(razonSocial, xTexto, 20)
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(7.5)
@@ -43,7 +86,7 @@ export function generarLiquidacionPDF(payroll, company, employee) {
       .filter(Boolean).join('   |   '),
     [empresa.address, empresa.city].filter(Boolean).join(', '),
   ].filter(Boolean)
-  lineasEmpresa.forEach((linea, i) => doc.text(linea, M + 4, 25 + i * 4))
+  lineasEmpresa.forEach((linea, i) => doc.text(linea, xTexto, 25 + i * 4))
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(10)

@@ -45,6 +45,7 @@ def run_light_migrations():
         ("company", "mutual_rate", "FLOAT DEFAULT 0"),
         ("company", "ccaf_code", "VARCHAR DEFAULT '00'"),
         ("company", "uf_value", "FLOAT DEFAULT 39000"),
+        ("company", "logo_path", "VARCHAR DEFAULT ''"),
     ]
     inspector = inspect(engine)
     with engine.begin() as conn:

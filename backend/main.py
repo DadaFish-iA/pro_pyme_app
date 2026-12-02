@@ -10,9 +10,11 @@ from pydantic import BaseModel
 from typing import Optional
 import datetime
 import calendar
+import io
 import os
 import shutil
 import uuid
+from PIL import Image
 
 Base.metadata.create_all(bind=engine)
 run_light_migrations()
@@ -535,3 +537,67 @@ def export_previred(period: str, db: Session = Depends(get_db)):
         media_type="text/plain; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="Previred_' + period + '.txt"'},
     )
+
+
+# --- LOGO DE LA EMPRESA ---
+LOGO_LADO_MAXIMO = 600
+LOGO_PESO_MAXIMO = 2 * 1024 * 1024  # 2 MB
+
+
+@app.post("/api/company/logo")
+async def subir_logo(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Guarda el logo de la empresa normalizado a 600x600 px como máximo, en PNG."""
+    contenido = await file.read()
+    if not contenido:
+        raise HTTPException(status_code=400, detail="El archivo está vacío.")
+    if len(contenido) > LOGO_PESO_MAXIMO:
+        raise HTTPException(status_code=400, detail="La imagen supera los 2 MB.")
+
+    try:
+        imagen = Image.open(io.BytesIO(contenido))
+        imagen.verify()
+        # verify() deja el objeto inutilizable: hay que reabrirlo
+        imagen = Image.open(io.BytesIO(contenido))
+    except Exception:
+        raise HTTPException(status_code=400, detail="El archivo no es una imagen válida (JPG o PNG).")
+
+    if imagen.format not in ("JPEG", "PNG"):
+        raise HTTPException(status_code=400, detail="Formato no permitido: sube un JPG o un PNG.")
+
+    imagen = imagen.convert("RGBA")
+    ancho, alto = imagen.size
+    if ancho < 32 or alto < 32:
+        raise HTTPException(status_code=400, detail="La imagen es demasiado pequeña (mínimo 32x32).")
+
+    imagen.thumbnail((LOGO_LADO_MAXIMO, LOGO_LADO_MAXIMO), Image.LANCZOS)
+
+    nombre = f"logo_{uuid.uuid4().hex}.png"
+    ruta_relativa = f"static/uploads/{nombre}"
+    imagen.save(ruta_relativa, "PNG", optimize=True)
+
+    company = _get_or_create_company(db)
+    anterior = company.logo_path
+    company.logo_path = f"/static/uploads/{nombre}"
+    db.commit()
+    db.refresh(company)
+
+    if anterior:
+        try:
+            os.remove(anterior.lstrip("/"))
+        except OSError:
+            pass
+
+    return {"logo_path": company.logo_path, "ancho": imagen.size[0], "alto": imagen.size[1]}
+
+
+@app.delete("/api/company/logo")
+def borrar_logo(db: Session = Depends(get_db)):
+    company = _get_or_create_company(db)
+    if company.logo_path:
+        try:
+            os.remove(company.logo_path.lstrip("/"))
+        except OSError:
+            pass
+        company.logo_path = ""
+        db.commit()
+    return {"status": "success"}

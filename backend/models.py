@@ -83,7 +83,8 @@ class Company(Base):
     mutual_code = Column(String, default="00")  # Tabla N°19
     mutual_rate = Column(Float, default=0.0)    # tasa de accidentes del trabajo
     ccaf_code = Column(String, default="00")    # Tabla N°18
-    uf_value = Column(Float, default=39000.0)   # para calcular los topes imponibles
+    uf_value = Column(Float, default=39000.0)   # respaldo si el SII no responde
+    logo_path = Column(String, default="")      # logo subido por la empresa
 
 
 class UfValue(Base):

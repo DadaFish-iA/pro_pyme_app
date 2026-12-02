@@ -61,6 +61,9 @@ export default function App() {
   return (
     <div className={`dashboard-container tema-${activeTab}`}>
       <div className="header">
+        {company?.logo_path && (
+          <img className="header-logo" src={company.logo_path} alt={company.name || 'Logo de la empresa'} />
+        )}
         <h1><span className="text-gradient">Pro Pyme</span></h1>
         <p>Régimen Art. 14 Letra D N°3 · Herramientas de gestión</p>
       </div>

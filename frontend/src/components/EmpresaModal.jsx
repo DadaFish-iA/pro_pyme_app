@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { formatRut } from '../lib/format'
 import { MUTUALIDADES, CCAF } from '../lib/payroll'
-import { IconX } from './Icons'
+import { IconX, IconUpload } from './Icons'
 
 const API_URL = '/api'
 const VACIO = {
@@ -20,6 +20,8 @@ export default function EmpresaModal({ company, onClose, onSaved }) {
   const [guardando, setGuardando] = useState(false)
   const [ufSii, setUfSii] = useState(null)
   const [consultando, setConsultando] = useState(false)
+  const [logo, setLogo] = useState(company?.logo_path || '')
+  const [subiendoLogo, setSubiendoLogo] = useState(false)
 
   const tasa = parseFloat(form.mutual_rate) || 0
 
@@ -37,6 +39,35 @@ export default function EmpresaModal({ company, onClose, onSaved }) {
   }
 
   useEffect(() => { consultarUf() }, [])
+
+  const subirLogo = async (evento) => {
+    const archivo = evento.target.files?.[0]
+    if (!archivo) return
+    const datos = new FormData()
+    datos.append('file', archivo)
+    setSubiendoLogo(true)
+    try {
+      const r = await fetch(`${API_URL}/company/logo`, { method: 'POST', body: datos })
+      const respuesta = await r.json()
+      if (!r.ok) { alert(respuesta.detail || 'No se pudo subir el logo'); return }
+      setLogo(respuesta.logo_path)
+      onSaved()
+    } catch {
+      alert('Error de conexión al subir el logo.')
+    } finally {
+      setSubiendoLogo(false)
+      evento.target.value = ''
+    }
+  }
+
+  const quitarLogo = async () => {
+    if (!window.confirm('¿Quitar el logo de la empresa?')) return
+    try {
+      await fetch(`${API_URL}/company/logo`, { method: 'DELETE' })
+      setLogo('')
+      onSaved()
+    } catch { alert('Error al quitar el logo') }
+  }
 
   const guardar = async (e) => {
     e.preventDefault()
@@ -96,6 +127,35 @@ export default function EmpresaModal({ company, onClose, onSaved }) {
               <label>Representante legal</label>
               <input type="text" value={form.representative} onChange={(e) => setForm({ ...form, representative: e.target.value })}
                 placeholder="Nombre de quien firma" />
+            </div>
+          </div>
+
+          <div className="form-separator">Logo de la empresa</div>
+
+          <div className="logo-panel">
+            <div className="logo-preview">
+              {logo ? (
+                <img src={logo} alt="Logo de la empresa" />
+              ) : (
+                <span className="logo-empty">Sin logo</span>
+              )}
+            </div>
+            <div className="logo-actions">
+              <div className="file-upload-wrapper" style={{ maxWidth: '260px' }}>
+                <input type="file" id="logo-upload" accept="image/png, image/jpeg"
+                  onChange={subirLogo} disabled={subiendoLogo} />
+                <label htmlFor="logo-upload" className={`file-upload-label ${logo ? 'has-file' : ''}`}>
+                  <IconUpload /> {subiendoLogo ? 'Subiendo…' : (logo ? 'Reemplazar logo' : 'Subir logo')}
+                </label>
+              </div>
+              {logo && (
+                <button type="button" className="btn-ghost" onClick={quitarLogo}>Quitar</button>
+              )}
+              <p className="field-hint">
+                JPG o PNG, hasta 2 MB. Se ajusta a 600×600 px como máximo y aparece en la
+                plataforma y en el PDF de cada liquidación. Para que se lea sobre la barra
+                oscura del documento, conviene un logo claro o con fondo blanco.
+              </p>
             </div>
           </div>
 

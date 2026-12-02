@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatMoney, formatRut, periodoLabel } from '../lib/format'
-import { generarLiquidacionPDF } from '../lib/liquidacionPdf'
+import { generarLiquidacionPDF, cargarLogo } from '../lib/liquidacionPdf'
 import { IconPlus, IconMoney, IconEdit, IconTrash, IconFile, IconEye, IconSettings, IconDownload } from './Icons'
 import EmpleadoModal from './EmpleadoModal'
 import LiquidacionModal from './LiquidacionModal'
@@ -70,9 +70,10 @@ export default function Remuneraciones({ employees, payrolls, company, onChanged
     } catch { alert('Error al eliminar') }
   }
 
-  const descargarPDF = (payroll) => {
+  const descargarPDF = async (payroll) => {
     const empleado = employees.find((e) => e.id === payroll.employee_id)
-    generarLiquidacionPDF(payroll, company, empleado)
+    const logo = await cargarLogo(company?.logo_path)
+    generarLiquidacionPDF(payroll, company, empleado, logo)
   }
 
   const totalDescuentos = (p) =>
