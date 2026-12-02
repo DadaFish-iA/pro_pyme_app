@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatMoney, formatRut, periodoLabel } from '../lib/format'
 import { generarLiquidacionPDF } from '../lib/liquidacionPdf'
-import { IconPlus, IconMoney, IconEdit, IconTrash, IconFile, IconEye, IconSettings } from './Icons'
+import { IconPlus, IconMoney, IconEdit, IconTrash, IconFile, IconEye, IconSettings, IconDownload } from './Icons'
 import EmpleadoModal from './EmpleadoModal'
 import LiquidacionModal from './LiquidacionModal'
 import LiquidacionDetalle from './LiquidacionDetalle'
@@ -12,6 +12,47 @@ export default function Remuneraciones({ employees, payrolls, company, onChanged
   const [empleadoModal, setEmpleadoModal] = useState({ open: false, employee: null })
   const [liquidacionModal, setLiquidacionModal] = useState({ open: false, employee: null })
   const [detalle, setDetalle] = useState(null)
+  const [periodoExport, setPeriodoExport] = useState('')
+  const [exportando, setExportando] = useState(false)
+
+  const periodos = [...new Set(payrolls.map((p) => p.period))].sort().reverse()
+  const periodoSeleccionado = periodoExport || periodos[0] || ''
+
+  const exportarPrevired = async (e) => {
+    e.preventDefault()
+    const periodo = periodoSeleccionado
+    if (!periodo) return
+    setExportando(true)
+    try {
+      const response = await fetch(`${API_URL}/payroll/export-previred?period=${encodeURIComponent(periodo)}`)
+      if (!response.ok) {
+        let mensaje = 'No se pudo generar el archivo para Previred.'
+        try {
+          const data = await response.json()
+          const detalle = data?.detail
+          if (detalle?.errores) {
+            mensaje = `Faltan datos obligatorios (${detalle.total}):\n\n` + detalle.errores.slice(0, 12).join('\n')
+            if (detalle.errores.length > 12) mensaje += `\n… y ${detalle.errores.length - 12} más.`
+          } else if (typeof detalle === 'string') {
+            mensaje = detalle
+          }
+        } catch { /* respuesta sin JSON */ }
+        alert(mensaje)
+        return
+      }
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `Previred_${periodo}.txt`
+      a.click()
+      window.URL.revokeObjectURL(url)
+    } catch {
+      alert('Error de conexión al generar el archivo.')
+    } finally {
+      setExportando(false)
+    }
+  }
 
   const empresasSinConfigurar = !company?.name || !company?.rut
 
@@ -109,7 +150,21 @@ export default function Remuneraciones({ employees, payrolls, company, onChanged
       <div className="card">
         <div className="card-header-row">
           <h2 style={{ margin: 0, border: 'none', padding: 0 }}>Liquidaciones emitidas</h2>
-          <span className="total-chip">{payrolls.length} {payrolls.length === 1 ? 'documento' : 'documentos'}</span>
+          <div className="header-actions">
+            {periodos.length > 0 && (
+              <>
+                <select className="select-inline" value={periodoSeleccionado}
+                  onChange={(e) => setPeriodoExport(e.target.value)}>
+                  {periodos.map((p) => <option key={p} value={p}>{periodoLabel(p)}</option>)}
+                </select>
+                <button className="btn-secondary small" onClick={exportarPrevired} disabled={exportando}
+                  title="Descargar el archivo de nóminas para Previred del periodo elegido">
+                  <IconDownload /> {exportando ? 'Generando…' : 'Previred'}
+                </button>
+              </>
+            )}
+            <span className="total-chip">{payrolls.length} {payrolls.length === 1 ? 'documento' : 'documentos'}</span>
+          </div>
         </div>
 
         <div className="table-responsive">
@@ -161,6 +216,7 @@ export default function Remuneraciones({ employees, payrolls, company, onChanged
       {empleadoModal.open && (
         <EmpleadoModal
           employee={empleadoModal.employee}
+          company={company}
           onClose={() => setEmpleadoModal({ open: false, employee: null })}
           onSaved={onChanged}
         />
@@ -169,6 +225,7 @@ export default function Remuneraciones({ employees, payrolls, company, onChanged
       {liquidacionModal.open && (
         <LiquidacionModal
           employee={liquidacionModal.employee}
+          company={company}
           onClose={() => setLiquidacionModal({ open: false, employee: null })}
           onSaved={onChanged}
         />

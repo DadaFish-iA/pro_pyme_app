@@ -1,26 +1,39 @@
 import { useState } from 'react'
 import { formatRut } from '../lib/format'
+import { MUTUALIDADES, CCAF } from '../lib/payroll'
 import { IconX } from './Icons'
 
 const API_URL = '/api'
-const VACIO = { name: '', rut: '', activity: '', address: '', city: '', representative: '' }
+const VACIO = {
+  name: '', rut: '', activity: '', address: '', city: '', representative: '',
+  mutual_code: '00', mutual_rate: '', ccaf_code: '00', uf_value: '39000',
+}
 
 export default function EmpresaModal({ company, onClose, onSaved }) {
   const [form, setForm] = useState(() => ({
     ...VACIO,
     ...(company || {}),
     rut: company?.rut ? formatRut(company.rut) : '',
+    mutual_rate: company?.mutual_rate ? String(company.mutual_rate * 100) : '',
+    uf_value: String(company?.uf_value || 39000),
   }))
   const [guardando, setGuardando] = useState(false)
+
+  const tasa = parseFloat(form.mutual_rate) || 0
 
   const guardar = async (e) => {
     e.preventDefault()
     setGuardando(true)
     try {
+      const payload = {
+        ...form,
+        mutual_rate: (parseFloat(form.mutual_rate) || 0) / 100,
+        uf_value: parseFloat(form.uf_value) || 39000,
+      }
       const response = await fetch(`${API_URL}/company`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       })
       if (response.ok) { onSaved(); onClose() } else alert('Error al guardar los datos de la empresa')
     } catch { alert('Error de conexión') } finally { setGuardando(false) }
@@ -34,7 +47,7 @@ export default function EmpresaModal({ company, onClose, onSaved }) {
           <button className="btn-close" onClick={onClose}><IconX /></button>
         </div>
         <p className="modal-hint">
-          Estos datos son el encabezado de cada liquidación. Sin ellos el documento no se puede emitir de forma formal.
+          Encabezado de cada liquidación y datos que exige el archivo de Previred.
         </p>
         <form onSubmit={guardar}>
           <div className="form-grid">
@@ -61,11 +74,55 @@ export default function EmpresaModal({ company, onClose, onSaved }) {
               <input type="text" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
             </div>
           </div>
-          <div className="form-group" style={{ marginBottom: '20px' }}>
-            <label>Representante legal</label>
-            <input type="text" value={form.representative} onChange={(e) => setForm({ ...form, representative: e.target.value })}
-              placeholder="Nombre de quien firma" />
+          <div className="form-grid">
+            <div className="form-group">
+              <label>Representante legal</label>
+              <input type="text" value={form.representative} onChange={(e) => setForm({ ...form, representative: e.target.value })}
+                placeholder="Nombre de quien firma" />
+            </div>
           </div>
+
+          <div className="form-separator">Previsión y Previred</div>
+
+          <div className="form-grid">
+            <div className="form-group">
+              <label>Mutualidad de accidentes</label>
+              <select value={form.mutual_code} onChange={(e) => setForm({ ...form, mutual_code: e.target.value })}>
+                {Object.entries(MUTUALIDADES).map(([codigo, nombre]) => (
+                  <option key={codigo} value={codigo}>{nombre}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Tasa mutual (%)</label>
+              <input type="number" min="0" step="0.01" value={form.mutual_rate}
+                onChange={(e) => setForm({ ...form, mutual_rate: e.target.value })}
+                placeholder="Ej: 1,5" disabled={form.mutual_code === '00'} />
+            </div>
+            <div className="form-group">
+              <label>Caja de compensación</label>
+              <select value={form.ccaf_code} onChange={(e) => setForm({ ...form, ccaf_code: e.target.value })}>
+                {Object.entries(CCAF).map(([codigo, nombre]) => (
+                  <option key={codigo} value={codigo}>{nombre}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="form-group">
+              <label>Valor UF</label>
+              <input type="number" min="1" step="0.01" value={form.uf_value}
+                onChange={(e) => setForm({ ...form, uf_value: e.target.value })} />
+            </div>
+            <div className="form-group" style={{ gridColumn: 'span 2', justifyContent: 'flex-end' }}>
+              <span className="field-hint">
+                La UF se usa para los topes imponibles (AFP y salud 81,6 UF · cesantía 122,4 UF).
+                {tasa > 0 && form.mutual_code !== '00' && ` Tasa mutual aplicada: ${tasa.toFixed(2)}%.`}
+              </span>
+            </div>
+          </div>
+
           <button type="submit" className="btn-submit" disabled={guardando}>
             {guardando ? 'Guardando...' : 'Guardar datos'}
           </button>

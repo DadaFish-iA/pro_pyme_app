@@ -1,9 +1,10 @@
-from fastapi import FastAPI, Depends, HTTPException, Form, File, UploadFile
+from fastapi import FastAPI, Depends, HTTPException, Response, Form, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from database import engine, Base, SessionLocal, run_light_migrations
 import models
+import previred
 from pydantic import BaseModel
 from typing import Optional
 import datetime
@@ -34,15 +35,31 @@ class EmployeeInput(BaseModel):
     rut: str; first_name: str; last_name: str; position: str
     afp_code: str; health_system: str; health_plan_value: float
     contract_type: str; base_salary: float
+    # Datos que exige el archivo de Previred (con valores por defecto por compatibilidad)
+    mother_last_name: str = ""
+    sex: str = ""
+    nationality: str = "0"
+    pension_regime: str = "AFP"
+    family_allowance_tranche: str = "D"
+    health_institution: str = "07"
+    health_plan_currency: str = "1"
+    health_contract_number: str = ""
 
 
 class PayrollInput(BaseModel):
-    employee_id: int; period: str; gross_salary: float; bonuses: float = 0.0; overtime: float = 0.0
+    employee_id: int; period: str; gross_salary: float
+    bonuses: float = 0.0; overtime: float = 0.0
+    days_worked: int = 30
 
 
 class CompanyInput(BaseModel):
     name: str = ""; rut: str = ""; address: str = ""
     city: str = ""; activity: str = ""; representative: str = ""
+    # Datos para el archivo de Previred
+    mutual_code: str = "00"
+    mutual_rate: float = 0.0
+    ccaf_code: str = "00"
+    uf_value: float = 39000.0
 
 
 # --- TRANSACCIONES ---
@@ -185,8 +202,20 @@ def delete_employee(emp_id: int, db: Session = Depends(get_db)):
 
 
 # --- LIQUIDACIONES ---
-AFP_RATES = {"Habitat": 0.1127, "Cuprum": 0.1144, "Modelo": 0.1058, "Capital": 0.1144,
-             "Provida": 0.1145, "PlanVital": 0.1116, "Uno": 0.1069}
+# Comisión de cada AFP, que paga el trabajador además del 10% obligatorio.
+# Actualizar cuando la Superintendencia de Pensiones cambie las tasas.
+AFP_COMISIONES = {"Habitat": 0.0127, "Cuprum": 0.0144, "Modelo": 0.0058, "Capital": 0.0144,
+                  "Provida": 0.0145, "PlanVital": 0.0116, "Uno": 0.0069}
+AFP_OBLIGATORIO = 0.10
+SIS_TASA = 0.0127                        # cargo del empleador
+SALUD_TASA = 0.07
+CESANTIA_TRABAJADOR_INDEFINIDO = 0.006
+CESANTIA_EMPLEADOR_INDEFINIDO = 0.024
+CESANTIA_EMPLEADOR_PLAZO_FIJO = 0.030
+# Topes imponibles expresados en UF (Superintendencia de Pensiones)
+TOPE_AFP_UF = 81.6
+TOPE_SALUD_UF = 81.6
+TOPE_CESANTIA_UF = 122.4
 HONORARIOS_RETENTION = 0.1525
 HONORARIOS_MINIMO = 220417
 
@@ -210,13 +239,25 @@ def get_payrolls(db: Session = Depends(get_db)):
             "bonuses": p.bonuses or 0.0,
             "overtime": p.overtime or 0.0,
             "gross_salary": p.gross_salary,
+            "days_worked": p.days_worked or 30,
+            "taxable_income": p.taxable_income or 0.0,
             "afp_rate": p.afp_rate or 0.0,
             "afp_amount": p.afp_amount,
+            "sis_amount": p.sis_amount or 0.0,
             "health_amount": p.health_amount,
             "unemployment_amount": p.unemployment_amount,
+            "cesantia_employer_amount": p.cesantia_employer_amount or 0.0,
+            "mutual_amount": p.mutual_amount or 0.0,
+            "employer_cost": p.employer_cost or 0.0,
             "retention_amount": p.retention_amount or 0.0,
             "net_salary": p.net_salary,
             "date": p.date,
+            # datos que necesita el archivo de Previred
+            "sex": emp.sex if emp else "",
+            "nationality": emp.nationality if emp else "0",
+            "mother_last_name": emp.mother_last_name if emp else "",
+            "health_institution": emp.health_institution if emp else "",
+            "health_system": emp.health_system if emp else "",
         })
     return result
 
@@ -238,31 +279,64 @@ def calculate_payroll(data: PayrollInput, db: Session = Depends(get_db)):
     bonos = data.bonuses
     extras = data.overtime
     bruto_total = base + bonos + extras
+    dias = min(max(int(data.days_worked or 30), 1), 30)
+    company = _get_or_create_company(db)
+    uf = company.uf_value or 0.0
 
     afp_rate = 0.0
     retention = 0.0
+    sis_amount = 0.0
+    cesantia_empleador = 0.0
+    mutual_amount = 0.0
+    taxable_income = bruto_total
+
     if emp.contract_type == 'Honorarios':
+        # No cotiza: no va en el archivo de Previred y no genera aportes del empleador.
         afp_amount = 0.0
         health_amount = 0.0
         unemployment_amount = 0.0
         retention = 0.0 if bruto_total < HONORARIOS_MINIMO else round(bruto_total * HONORARIOS_RETENTION, 2)
         net_salary = bruto_total - retention
+        employer_cost = bruto_total
     else:
-        afp_rate = AFP_RATES.get(emp.afp_code, 0.1144)
-        afp_amount = round(bruto_total * afp_rate, 2)
+        # Renta imponible con tope (en UF) para cada tipo de cotización
+        renta_afp = min(bruto_total, TOPE_AFP_UF * uf) if uf else bruto_total
+        renta_salud = min(bruto_total, TOPE_SALUD_UF * uf) if uf else bruto_total
+        renta_cesantia = min(bruto_total, TOPE_CESANTIA_UF * uf) if uf else bruto_total
+
+        comision = AFP_COMISIONES.get(emp.afp_code, 0.0127)
+        afp_rate = AFP_OBLIGATORIO + comision
+        afp_amount = round(renta_afp * afp_rate, 2)
+        sis_amount = round(renta_afp * SIS_TASA, 2)
+
         if emp.health_system == "Fonasa":
-            health_amount = round(bruto_total * 0.07, 2)
+            health_amount = round(renta_salud * SALUD_TASA, 2)
         else:
-            health_amount = round(max(bruto_total * 0.07, emp.health_plan_value or 0), 2)
-        unemployment_amount = round(bruto_total * 0.006, 2) if emp.contract_type == "Indefinido" else 0.0
+            health_amount = round(max(renta_salud * SALUD_TASA, emp.health_plan_value or 0), 2)
+
+        if emp.contract_type == "Indefinido":
+            unemployment_amount = round(renta_cesantia * CESANTIA_TRABAJADOR_INDEFINIDO, 2)
+            cesantia_empleador = round(renta_cesantia * CESANTIA_EMPLEADOR_INDEFINIDO, 2)
+        else:
+            # Plazo fijo: el trabajador no aporta, el empleador paga 3,0%
+            unemployment_amount = 0.0
+            cesantia_empleador = round(renta_cesantia * CESANTIA_EMPLEADOR_PLAZO_FIJO, 2)
+
+        if company.mutual_code and company.mutual_code != "00":
+            mutual_amount = round(renta_afp * (company.mutual_rate or 0), 2)
+
+        taxable_income = round(renta_afp, 2)
         net_salary = round(bruto_total - afp_amount - health_amount - unemployment_amount, 2)
+        employer_cost = round(bruto_total + sis_amount + cesantia_empleador + mutual_amount, 2)
 
     nueva_liq = models.Payroll(
-        employee_id=emp.id, period=data.period,
+        employee_id=emp.id, period=data.period, days_worked=dias,
         base_salary=base, bonuses=bonos, overtime=extras,
-        gross_salary=bruto_total, afp_rate=afp_rate, afp_amount=afp_amount,
+        gross_salary=bruto_total, taxable_income=taxable_income,
+        afp_rate=afp_rate, afp_amount=afp_amount, sis_amount=sis_amount,
         health_amount=health_amount, unemployment_amount=unemployment_amount,
-        retention_amount=retention, net_salary=net_salary
+        cesantia_employer_amount=cesantia_empleador, mutual_amount=mutual_amount,
+        employer_cost=employer_cost, retention_amount=retention, net_salary=net_salary
     )
     db.add(nueva_liq)
 
@@ -302,7 +376,9 @@ def delete_payroll(payroll_id: int, db: Session = Depends(get_db)):
 def _get_or_create_company(db: Session) -> models.Company:
     company = db.query(models.Company).first()
     if not company:
-        company = models.Company(name="", rut="", address="", city="", activity="", representative="")
+        company = models.Company(name="", rut="", address="", city="", activity="",
+                                 representative="", mutual_code="00", mutual_rate=0.0,
+                                 ccaf_code="00", uf_value=39000.0)
         db.add(company); db.commit(); db.refresh(company)
     return company
 
@@ -319,3 +395,50 @@ def update_company(data: CompanyInput, db: Session = Depends(get_db)):
         setattr(company, key, value)
     db.commit(); db.refresh(company)
     return company
+
+
+# --- ARCHIVO PARA PREVIRED ---
+@app.get("/api/payroll/export-previred")
+def export_previred(period: str, db: Session = Depends(get_db)):
+    """Nóminas de Trabajadores para Previred: 105 campos por línea, separados por ";".
+
+    Los trabajadores a honorarios no se informan. Si falta algún dato obligatorio se
+    devuelve el detalle de lo que falta en lugar de un archivo que Previred rechazaría.
+    """
+    if not period or len(period.split("-")) != 2:
+        raise HTTPException(status_code=400, detail="Periodo inválido: use el formato AAAA-MM.")
+
+    payrolls = db.query(models.Payroll).filter(models.Payroll.period == period).all()
+    if not payrolls:
+        raise HTTPException(status_code=404, detail="No hay liquidaciones en el periodo " + period + ".")
+
+    company = _get_or_create_company(db)
+
+    dependientes = []
+    for p in payrolls:
+        emp = p.employee
+        if not emp:
+            continue
+        if (emp.contract_type or "") == "Honorarios":
+            continue
+        dependientes.append((emp, p))
+
+    if not dependientes:
+        raise HTTPException(
+            status_code=400,
+            detail="El periodo solo tiene trabajadores a honorarios, que no se informan en esta nómina.",
+        )
+
+    problemas = []
+    for emp, p in dependientes:
+        problemas.extend(previred.validar(emp, p, company))
+    if problemas:
+        raise HTTPException(status_code=400, detail={"errores": problemas, "total": len(problemas)})
+
+    lineas = [previred.construir_linea(emp, p, company) for emp, p in dependientes]
+    contenido = "\r\n".join(lineas) + "\r\n"
+    return Response(
+        content=contenido,
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="Previred_' + period + '.txt"'},
+    )

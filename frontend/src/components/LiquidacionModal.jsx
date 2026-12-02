@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatMoney, periodoLabel } from '../lib/format'
+import { formatMoney } from '../lib/format'
 import { calcularLiquidacion } from '../lib/payroll'
 import { IconX } from './Icons'
 
@@ -10,17 +10,19 @@ const periodoActual = () => {
   return `${hoy.getFullYear()}-${(hoy.getMonth() + 1).toString().padStart(2, '0')}`
 }
 
-export default function LiquidacionModal({ employee, onClose, onSaved }) {
+export default function LiquidacionModal({ employee, company, onClose, onSaved }) {
   const [form, setForm] = useState(() => ({
     period: periodoActual(),
     gross_salary: String(Math.round(employee?.base_salary || 0)),
     bonuses: '0',
     overtime: '0',
+    days_worked: '30',
   }))
   const [guardando, setGuardando] = useState(false)
 
   if (!employee) return null
 
+  const esHonorarios = employee.contract_type === 'Honorarios'
   const base = parseFloat(form.gross_salary) || 0
   const bonos = parseFloat(form.bonuses) || 0
   const extras = parseFloat(form.overtime) || 0
@@ -29,7 +31,11 @@ export default function LiquidacionModal({ employee, onClose, onSaved }) {
     afpCode: employee.afp_code,
     healthSystem: employee.health_system,
     healthPlanValue: employee.health_plan_value,
+    healthPlanCurrency: employee.health_plan_currency,
     contractType: employee.contract_type,
+    ufValue: parseFloat(company?.uf_value) || 39000,
+    mutualCode: company?.mutual_code || '00',
+    mutualRate: parseFloat(company?.mutual_rate) || 0,
   })
 
   const emitir = async (e) => {
@@ -46,6 +52,7 @@ export default function LiquidacionModal({ employee, onClose, onSaved }) {
           gross_salary: base,
           bonuses: bonos,
           overtime: extras,
+          days_worked: parseInt(form.days_worked, 10) || 30,
         }),
       })
       if (response.ok) { onSaved(); onClose() }
@@ -55,7 +62,7 @@ export default function LiquidacionModal({ employee, onClose, onSaved }) {
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content" style={{ maxWidth: '640px' }}>
+      <div className="modal-content" style={{ maxWidth: '680px' }}>
         <div className="modal-header">
           <h2>Emitir liquidación</h2>
           <button className="btn-close" onClick={onClose}><IconX /></button>
@@ -67,15 +74,20 @@ export default function LiquidacionModal({ employee, onClose, onSaved }) {
         </div>
 
         <form onSubmit={emitir}>
-          <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
             <div className="form-group">
               <label>Periodo</label>
               <input type="month" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} required />
             </div>
             <div className="form-group">
-              <label>Sueldo base ({periodoLabel(form.period)})</label>
+              <label>Sueldo base bruto</label>
               <input type="number" min="0" step="any" value={form.gross_salary}
                 onChange={(e) => setForm({ ...form, gross_salary: e.target.value })} required />
+            </div>
+            <div className="form-group">
+              <label>Días trabajados</label>
+              <input type="number" min="1" max="30" step="1" value={form.days_worked}
+                onChange={(e) => setForm({ ...form, days_worked: e.target.value })} required />
             </div>
           </div>
           <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
@@ -104,6 +116,26 @@ export default function LiquidacionModal({ employee, onClose, onSaved }) {
               <div className="preview-row preview-total">
                 <span>Líquido a pagar</span><strong>{formatMoney(preview.liquido)}</strong>
               </div>
+
+              {!esHonorarios && (
+                <>
+                  <div className="preview-subtitle">Aportes del empleador</div>
+                  {preview.aportes.map((a) => (
+                    <div className="preview-row aporte-row" key={a.label}>
+                      <span>{a.label}</span><span>{formatMoney(a.monto)}</span>
+                    </div>
+                  ))}
+                  <div className="preview-row preview-total">
+                    <span>Costo total empresa</span><strong>{formatMoney(preview.costoEmpresa)}</strong>
+                  </div>
+                </>
+              )}
+
+              {esHonorarios && (
+                <p className="preview-note">
+                  Los honorarios no llevan cotizaciones previsionales y no se informan en el archivo de Previred.
+                </p>
+              )}
             </div>
           )}
 

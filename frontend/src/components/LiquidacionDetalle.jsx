@@ -83,6 +83,28 @@ export default function LiquidacionDetalle({ payroll, company, onClose, onDescar
           <strong>{formatMoney(payroll.net_salary)}</strong>
         </div>
 
+        {!esHonorarios && (
+          <div className="liq-block" style={{ marginTop: '14px' }}>
+            <h3>Aportes del empleador</h3>
+            <div className="liq-row">
+              <span>SIS (1,27%)</span><span>{formatMoney(payroll.sis_amount || 0)}</span>
+            </div>
+            <div className="liq-row">
+              <span>Seguro de cesantía ({payroll.contract_type === 'Indefinido' ? '2,4%' : '3,0%'})</span>
+              <span>{formatMoney(payroll.cesantia_employer_amount || 0)}</span>
+            </div>
+            {(payroll.mutual_amount || 0) > 0 && (
+              <div className="liq-row">
+                <span>Accidentes del trabajo (mutual)</span><span>{formatMoney(payroll.mutual_amount)}</span>
+              </div>
+            )}
+            <div className="liq-row liq-total">
+              <span>Costo total empresa</span>
+              <span>{formatMoney(payroll.employer_cost || 0)}</span>
+            </div>
+          </div>
+        )}
+
         <div className="modal-actions">
           <button className="btn-secondary" onClick={onClose}>Cerrar</button>
           <button className="btn-submit btn-inline" onClick={() => onDescargar(payroll)}>

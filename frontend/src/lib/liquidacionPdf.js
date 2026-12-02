@@ -154,17 +154,44 @@ export function generarLiquidacionPDF(payroll, company, employee) {
   doc.text(clp(payroll.net_salary), 210 - M - 4, yFin + 9.5, { align: 'right' })
   doc.setTextColor(0, 0, 0)
 
+  // ---------- Aportes del empleador ----------
+  let yNota = yFin + 22
+  if (!esHonorarios) {
+    const aportes = [
+      ['SIS (1,27%)', clp(payroll.sis_amount || 0)],
+      [`Seguro de cesantía (${payroll.contract_type === 'Indefinido' ? '2,4%' : '3,0%'})`,
+        clp(payroll.cesantia_employer_amount || 0)],
+    ]
+    if ((payroll.mutual_amount || 0) > 0) {
+      aportes.push(['Accidentes del trabajo (mutual)', clp(payroll.mutual_amount)])
+    }
+
+    autoTable(doc, {
+      startY: yFin + 18,
+      margin: { left: M, right: M },
+      theme: 'grid',
+      styles: { fontSize: 8, cellPadding: 2, lineColor: LINEA, lineWidth: 0.1, textColor: [30, 41, 59] },
+      head: [['APORTES DEL EMPLEADOR', 'MONTO']],
+      headStyles: { fillColor: [71, 85, 105], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+      body: aportes,
+      foot: [['Costo total empresa', clp(payroll.employer_cost || 0)]],
+      footStyles: { fillColor: GRIS, textColor: [30, 41, 59], fontStyle: 'bold' },
+      columnStyles: { 0: { cellWidth: 120 }, 1: { cellWidth: 62, halign: 'right' } },
+    })
+    yNota = finalY(doc, yFin + 18) + 8
+  }
+
   // ---------- Nota legal ----------
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(7)
   doc.setTextColor(100, 116, 139)
   const nota = esHonorarios
     ? 'El presente documento corresponde a una liquidación de honorarios. La retención de impuestos se aplica según la normativa vigente y no constituye cotización previsional.'
-    : 'Los descuentos legales consideran AFP, cotización de salud y seguro de cesantía según la normativa vigente. El monto líquido es el resultado de haberes menos descuentos.'
-  doc.text(doc.splitTextToSize(nota, ANCHO), M, yFin + 22)
+    : 'Los descuentos legales consideran AFP, cotización de salud y seguro de cesantía según la normativa vigente. Los aportes del empleador (SIS, cesantía y mutual) no se descuentan del trabajador.'
+  doc.text(doc.splitTextToSize(nota, ANCHO), M, yNota)
 
   // ---------- Firmas ----------
-  const yFirma = Math.min(250, yFin + 46)
+  const yFirma = Math.min(250, yNota + 26)
   doc.setDrawColor(...LINEA)
   doc.line(M, yFirma, M + 70, yFirma)
   doc.line(210 - M - 70, yFirma, 210 - M, yFirma)

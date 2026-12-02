@@ -402,6 +402,27 @@ td {
 .loading-state { text-align: center; padding: 50px 0; color: #64748b; font-size: 0.9rem; }
 .app-footer { text-align: center; color: #475569; font-size: 0.7rem; padding: 10px 0 30px; }
 
+
+/* ---------- Detalles del formulario de remuneraciones ---------- */
+.form-separator {
+  margin: 22px 0 14px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; font-weight: 600;
+}
+.field-hint { font-size: 0.68rem; color: #64748b; line-height: 1.4; display: block; }
+.select-inline {
+  height: 32px; padding: 0 10px; background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px;
+  color: #e2e8f0; font-size: 0.75rem; outline: none; cursor: pointer;
+}
+.select-inline:focus { border-color: var(--acento-texto); }
+
+.preview-subtitle {
+  margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #818cf8; font-weight: 600;
+}
+.preview-row.aporte-row { color: #a5b4fc; font-size: 0.76rem; padding-left: 10px; }
+.preview-row.preview-aportes { color: #a5b4fc; font-size: 0.78rem; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 768px) {
   .dashboard-container { padding: 10px; margin: 10px auto; }
