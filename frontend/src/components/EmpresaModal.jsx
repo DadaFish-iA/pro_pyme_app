@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { formatRut } from '../lib/format'
 import { MUTUALIDADES, CCAF } from '../lib/payroll'
 import { IconX } from './Icons'
@@ -18,8 +18,25 @@ export default function EmpresaModal({ company, onClose, onSaved }) {
     uf_value: String(company?.uf_value || 39000),
   }))
   const [guardando, setGuardando] = useState(false)
+  const [ufSii, setUfSii] = useState(null)
+  const [consultando, setConsultando] = useState(false)
 
   const tasa = parseFloat(form.mutual_rate) || 0
+
+  const consultarUf = async () => {
+    setConsultando(true)
+    try {
+      const r = await fetch(`${API_URL}/uf`)
+      const data = await r.json()
+      setUfSii(data)
+    } catch {
+      setUfSii({ error: true })
+    } finally {
+      setConsultando(false)
+    }
+  }
+
+  useEffect(() => { consultarUf() }, [])
 
   const guardar = async (e) => {
     e.preventDefault()
@@ -109,18 +126,34 @@ export default function EmpresaModal({ company, onClose, onSaved }) {
             </div>
           </div>
 
-          <div className="form-grid">
-            <div className="form-group">
-              <label>Valor UF</label>
+          <div className="uf-panel">
+            <div className="uf-panel-head">
+              <span>Valor de la UF</span>
+              <button type="button" className="btn-secondary small" onClick={consultarUf} disabled={consultando}>
+                {consultando ? 'Consultando…' : 'Consultar SII'}
+              </button>
+            </div>
+            <div className="uf-panel-body">
+              <strong>
+                {ufSii?.hoy ? `$${ufSii.hoy.valor.toLocaleString('es-CL')}` : '—'}
+              </strong>
+              <span>
+                {ufSii?.hoy ? `al ${ufSii.hoy.fecha} (SII)` : (ufSii?.error ? 'sin conexión con el SII' : 'consultando…')}
+              </span>
+            </div>
+            <p className="field-hint">
+              Para los topes imponibles se usa la UF del <strong>último día del mes anterior</strong> al
+              periodo de la liquidación (AFP y salud 81,6 UF · cesantía 122,4 UF). Se obtiene sola del SII
+              al emitir; el valor de abajo es solo el respaldo si el SII no responde.
+            </p>
+            <div className="form-group" style={{ marginTop: '10px' }}>
+              <label>UF de respaldo</label>
               <input type="number" min="1" step="0.01" value={form.uf_value}
                 onChange={(e) => setForm({ ...form, uf_value: e.target.value })} />
             </div>
-            <div className="form-group" style={{ gridColumn: 'span 2', justifyContent: 'flex-end' }}>
-              <span className="field-hint">
-                La UF se usa para los topes imponibles (AFP y salud 81,6 UF · cesantía 122,4 UF).
-                {tasa > 0 && form.mutual_code !== '00' && ` Tasa mutual aplicada: ${tasa.toFixed(2)}%.`}
-              </span>
-            </div>
+            {tasa > 0 && form.mutual_code !== '00' && (
+              <span className="field-hint">Tasa mutual aplicada: {tasa.toFixed(2)}%.</span>
+            )}
           </div>
 
           <button type="submit" className="btn-submit" disabled={guardando}>

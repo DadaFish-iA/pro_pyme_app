@@ -188,7 +188,10 @@ export function generarLiquidacionPDF(payroll, company, employee) {
   const nota = esHonorarios
     ? 'El presente documento corresponde a una liquidación de honorarios. La retención de impuestos se aplica según la normativa vigente y no constituye cotización previsional.'
     : 'Los descuentos legales consideran AFP, cotización de salud y seguro de cesantía según la normativa vigente. Los aportes del empleador (SIS, cesantía y mutual) no se descuentan del trabajador.'
-  doc.text(doc.splitTextToSize(nota, ANCHO), M, yNota)
+  const notaUf = payroll.uf_value > 0
+    ? ` Topes imponibles calculados con la UF de $${new Intl.NumberFormat('es-CL').format(payroll.uf_value)}.`
+    : ''
+  doc.text(doc.splitTextToSize(nota + notaUf, ANCHO), M, yNota)
 
   // ---------- Firmas ----------
   const yFirma = Math.min(250, yNota + 26)

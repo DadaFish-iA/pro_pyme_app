@@ -32,6 +32,7 @@ def run_light_migrations():
         ("payrolls", "cesantia_employer_amount", "FLOAT DEFAULT 0"),
         ("payrolls", "mutual_amount", "FLOAT DEFAULT 0"),
         ("payrolls", "employer_cost", "FLOAT DEFAULT 0"),
+        ("payrolls", "uf_value", "FLOAT DEFAULT 0"),
         ("employees", "mother_last_name", "VARCHAR DEFAULT ''"),
         ("employees", "sex", "VARCHAR DEFAULT ''"),
         ("employees", "nationality", "VARCHAR DEFAULT '0'"),

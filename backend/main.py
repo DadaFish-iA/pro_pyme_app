@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from database import engine, Base, SessionLocal, run_light_migrations
 import models
 import previred
+import uf
 from pydantic import BaseModel
 from typing import Optional
 import datetime
@@ -201,6 +202,91 @@ def delete_employee(emp_id: int, db: Session = Depends(get_db)):
     return {"status": "success"}
 
 
+# --- VALOR DE LA UF (SII) ---
+def _guardar_uf(db: Session, datos: dict) -> int:
+    cambios = 0
+    for fecha, valor in datos.items():
+        registro = db.query(models.UfValue).filter(models.UfValue.fecha == fecha).first()
+        if registro:
+            if abs((registro.valor or 0) - valor) > 0.001:
+                registro.valor = valor
+                registro.actualizado = datetime.datetime.now()
+                cambios += 1
+        else:
+            db.add(models.UfValue(fecha=fecha, valor=valor, fuente="SII"))
+            cambios += 1
+    if cambios:
+        db.commit()
+    return cambios
+
+
+def _uf_en_fecha(db: Session, fecha: str):
+    registro = db.query(models.UfValue).filter(models.UfValue.fecha == fecha).first()
+    if registro:
+        return registro
+    try:
+        _guardar_uf(db, uf.descargar_anio(int(fecha[:4])))
+    except Exception:
+        return None
+    return db.query(models.UfValue).filter(models.UfValue.fecha == fecha).first()
+
+
+def _uf_para_periodo(db: Session, period: str):
+    """UF del último día del mes anterior al periodo: la que aplica a los topes."""
+    anio, mes = map(int, period.split("-"))
+    fin_anterior = datetime.date(anio, mes, 1) - datetime.timedelta(days=1)
+    registro = _uf_en_fecha(db, fin_anterior.isoformat())
+    if registro:
+        return registro.valor, registro.fecha, "SII"
+    # si ese día no está publicado, se usa el último valor anterior conocido
+    registro = (db.query(models.UfValue)
+                .filter(models.UfValue.fecha <= fin_anterior.isoformat())
+                .order_by(models.UfValue.fecha.desc()).first())
+    if registro:
+        return registro.valor, registro.fecha, "SII (último disponible)"
+    return None, None, None
+
+
+@app.get("/api/uf")
+def get_uf(periodo: Optional[str] = None, db: Session = Depends(get_db)):
+    """Valor de la UF del día y, si se pide un periodo, la que aplica a sus topes."""
+    try:
+        _guardar_uf(db, uf.descargar_anio(datetime.date.today().year))
+    except Exception:
+        pass
+
+    # "hoy" es el valor del día; "ultimo" puede ser posterior, porque el SII
+    # publica la UF con varios días de anticipación.
+    hoy_iso = datetime.date.today().isoformat()
+    del_dia = db.query(models.UfValue).filter(models.UfValue.fecha == hoy_iso).first()
+    ultimo = db.query(models.UfValue).order_by(models.UfValue.fecha.desc()).first()
+    respuesta = {
+        "hoy": {"fecha": del_dia.fecha, "valor": del_dia.valor} if del_dia else None,
+        "ultimo": {"fecha": ultimo.fecha, "valor": ultimo.valor} if ultimo else None,
+        "periodo": None,
+        "aplicable": None,
+    }
+    if periodo:
+        if len(periodo.split("-")) != 2:
+            raise HTTPException(status_code=400, detail="Periodo inválido: use AAAA-MM.")
+        valor, fecha, fuente = _uf_para_periodo(db, periodo)
+        respuesta["periodo"] = periodo
+        if valor:
+            respuesta["aplicable"] = {"fecha": fecha, "valor": valor, "fuente": fuente}
+    return respuesta
+
+
+@app.post("/api/uf/actualizar")
+def actualizar_uf(anio: Optional[int] = None, db: Session = Depends(get_db)):
+    objetivo = anio or datetime.date.today().year
+    try:
+        datos = uf.descargar_anio(objetivo)
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"No se pudo consultar el SII: {error}")
+    cambios = _guardar_uf(db, datos)
+    return {"anio": objetivo, "valores_recibidos": len(datos), "cambios": cambios}
+
+
 # --- LIQUIDACIONES ---
 # Comisión de cada AFP, que paga el trabajador además del 10% obligatorio.
 # Actualizar cuando la Superintendencia de Pensiones cambie las tasas.
@@ -249,6 +335,7 @@ def get_payrolls(db: Session = Depends(get_db)):
             "cesantia_employer_amount": p.cesantia_employer_amount or 0.0,
             "mutual_amount": p.mutual_amount or 0.0,
             "employer_cost": p.employer_cost or 0.0,
+            "uf_value": p.uf_value or 0.0,
             "retention_amount": p.retention_amount or 0.0,
             "net_salary": p.net_salary,
             "date": p.date,
@@ -281,7 +368,12 @@ def calculate_payroll(data: PayrollInput, db: Session = Depends(get_db)):
     bruto_total = base + bonos + extras
     dias = min(max(int(data.days_worked or 30), 1), 30)
     company = _get_or_create_company(db)
-    uf = company.uf_value or 0.0
+    # La UF aplicable es la del último día del mes anterior al periodo.
+    uf_periodo, uf_fecha, uf_fuente = _uf_para_periodo(db, data.period)
+    if not uf_periodo:
+        uf_periodo = company.uf_value or 39000.0
+        uf_fecha, uf_fuente = None, "valor de respaldo configurado"
+    uf_valor = uf_periodo
 
     afp_rate = 0.0
     retention = 0.0
@@ -300,9 +392,9 @@ def calculate_payroll(data: PayrollInput, db: Session = Depends(get_db)):
         employer_cost = bruto_total
     else:
         # Renta imponible con tope (en UF) para cada tipo de cotización
-        renta_afp = min(bruto_total, TOPE_AFP_UF * uf) if uf else bruto_total
-        renta_salud = min(bruto_total, TOPE_SALUD_UF * uf) if uf else bruto_total
-        renta_cesantia = min(bruto_total, TOPE_CESANTIA_UF * uf) if uf else bruto_total
+        renta_afp = min(bruto_total, TOPE_AFP_UF * uf_valor) if uf_valor else bruto_total
+        renta_salud = min(bruto_total, TOPE_SALUD_UF * uf_valor) if uf_valor else bruto_total
+        renta_cesantia = min(bruto_total, TOPE_CESANTIA_UF * uf_valor) if uf_valor else bruto_total
 
         comision = AFP_COMISIONES.get(emp.afp_code, 0.0127)
         afp_rate = AFP_OBLIGATORIO + comision
@@ -336,7 +428,8 @@ def calculate_payroll(data: PayrollInput, db: Session = Depends(get_db)):
         afp_rate=afp_rate, afp_amount=afp_amount, sis_amount=sis_amount,
         health_amount=health_amount, unemployment_amount=unemployment_amount,
         cesantia_employer_amount=cesantia_empleador, mutual_amount=mutual_amount,
-        employer_cost=employer_cost, retention_amount=retention, net_salary=net_salary
+        employer_cost=employer_cost, uf_value=uf_periodo,
+        retention_amount=retention, net_salary=net_salary
     )
     db.add(nueva_liq)
 

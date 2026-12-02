@@ -55,6 +55,7 @@ class Payroll(Base):
     bonuses = Column(Float, default=0.0)        # bonos imponibles
     overtime = Column(Float, default=0.0)       # horas extras
     taxable_income = Column(Float, default=0.0) # renta imponible con tope aplicado
+    uf_value = Column(Float, default=0.0)       # UF con la que se calcularon los topes
     afp_amount = Column(Float)                  # cotización AFP del trabajador (10% + comisión)
     afp_rate = Column(Float, default=0.0)       # tasa aplicada, para el comprobante
     sis_amount = Column(Float, default=0.0)               # SIS, cargo del empleador
@@ -83,3 +84,13 @@ class Company(Base):
     mutual_rate = Column(Float, default=0.0)    # tasa de accidentes del trabajo
     ccaf_code = Column(String, default="00")    # Tabla N°18
     uf_value = Column(Float, default=39000.0)   # para calcular los topes imponibles
+
+
+class UfValue(Base):
+    """Valor diario de la UF, cacheado desde el SII."""
+    __tablename__ = "uf_cache"
+    id = Column(Integer, primary_key=True, index=True)
+    fecha = Column(String, unique=True, index=True)  # YYYY-MM-DD
+    valor = Column(Float)
+    fuente = Column(String, default="SII")
+    actualizado = Column(DateTime, default=datetime.datetime.now)

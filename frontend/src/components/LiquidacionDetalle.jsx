@@ -58,6 +58,9 @@ export default function LiquidacionDetalle({ payroll, company, onClose, onDescar
           <div><span>Contrato</span><strong>{payroll.contract_type || '—'}</strong></div>
           <div><span>Periodo</span><strong>{periodoLabel(payroll.period)}</strong></div>
           <div><span>Emisión</span><strong>{formatDate(payroll.date)}</strong></div>
+          {payroll.uf_value > 0 && (
+            <div><span>UF de los topes</span><strong>${payroll.uf_value.toLocaleString('es-CL')}</strong></div>
+          )}
         </div>
 
         <div className="liq-columns">

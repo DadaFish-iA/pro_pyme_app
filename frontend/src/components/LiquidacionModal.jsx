@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { formatMoney } from '../lib/format'
 import { calcularLiquidacion } from '../lib/payroll'
 import { IconX } from './Icons'
@@ -19,6 +19,18 @@ export default function LiquidacionModal({ employee, company, onClose, onSaved }
     days_worked: '30',
   }))
   const [guardando, setGuardando] = useState(false)
+  const [ufPeriodo, setUfPeriodo] = useState(null)
+  const [ufError, setUfError] = useState(false)
+
+  useEffect(() => {
+    let vigente = true
+    setUfError(false)
+    fetch(`/api/uf?periodo=${form.period}`)
+      .then((r) => r.json())
+      .then((data) => { if (vigente) setUfPeriodo(data?.aplicable || null) })
+      .catch(() => { if (vigente) { setUfPeriodo(null); setUfError(true) } })
+    return () => { vigente = false }
+  }, [form.period])
 
   if (!employee) return null
 
@@ -33,7 +45,7 @@ export default function LiquidacionModal({ employee, company, onClose, onSaved }
     healthPlanValue: employee.health_plan_value,
     healthPlanCurrency: employee.health_plan_currency,
     contractType: employee.contract_type,
-    ufValue: parseFloat(company?.uf_value) || 39000,
+    ufValue: ufPeriodo?.valor || parseFloat(company?.uf_value) || 39000,
     mutualCode: company?.mutual_code || '00',
     mutualRate: parseFloat(company?.mutual_rate) || 0,
   })
@@ -101,6 +113,19 @@ export default function LiquidacionModal({ employee, company, onClose, onSaved }
               <input type="number" min="0" step="any" value={form.overtime}
                 onChange={(e) => setForm({ ...form, overtime: e.target.value })} />
             </div>
+          </div>
+
+          <div className="uf-line">
+            {ufPeriodo ? (
+              <>
+                UF aplicable: <strong>${ufPeriodo.valor.toLocaleString('es-CL')}</strong>
+                {' '}al {ufPeriodo.fecha} (último día del mes anterior)
+              </>
+            ) : ufError ? (
+              <>No se pudo consultar la UF al SII: se usará el valor de respaldo de la empresa.</>
+            ) : (
+              <>Consultando la UF del periodo…</>
+            )}
           </div>
 
           {preview.bruto > 0 && (
