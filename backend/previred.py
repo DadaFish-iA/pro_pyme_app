@@ -128,9 +128,11 @@ def construir_registro(emp, payroll, company) -> list:
     cotiz_afp = entero(payroll.afp_amount)
     sis = entero(payroll.sis_amount)
     salud = entero(payroll.health_amount)
-    ces_renta = entero(payroll.gross_salary)
-    ces_trab = entero(payroll.unemployment_amount)
-    ces_empl = entero(payroll.cesantia_employer_amount)
+    # Trabajador no afecto (sueldo empresarial): los campos 100 a 102 van en cero.
+    exento_cesantia = (getattr(payroll, "cesantia_mode", "obligatorio") == "exento")
+    ces_renta = "0" if exento_cesantia else entero(payroll.gross_salary)
+    ces_trab = "0" if exento_cesantia else entero(payroll.unemployment_amount)
+    ces_empl = "0" if exento_cesantia else entero(payroll.cesantia_employer_amount)
     plan_pactado = entero(emp.health_plan_value)
 
     campos = [
@@ -286,6 +288,10 @@ def validar(emp, payroll, company) -> list:
         falta(f"días trabajados fuera de rango: {dias}")
     # Una liquidación emitida antes del cálculo de aportes tendría SIS y cesantía
     # del empleador en cero: declararla así sería informar montos falsos.
+    if getattr(payroll, "cesantia_mode", "obligatorio") == "exento" and (
+        (payroll.unemployment_amount or 0) > 0 or (payroll.cesantia_employer_amount or 0) > 0
+    ):
+        falta("está marcado como no afecto al seguro de cesantía pero la liquidación tiene aportes de cesantía: vuelve a emitirla")
     if (payroll.afp_amount or 0) > 0 and (payroll.sis_amount or 0) == 0:
         falta("la liquidación no tiene SIS calculado porque se emitió antes de esta versión: vuelve a emitirla")
     return problemas

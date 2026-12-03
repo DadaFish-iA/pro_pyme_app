@@ -41,6 +41,8 @@ def run_light_migrations():
         ("employees", "health_institution", "VARCHAR DEFAULT '07'"),
         ("employees", "health_plan_currency", "VARCHAR DEFAULT '1'"),
         ("employees", "health_contract_number", "VARCHAR DEFAULT ''"),
+        ("employees", "cesantia_mode", "VARCHAR DEFAULT 'obligatorio'"),
+        ("payrolls", "cesantia_mode", "VARCHAR DEFAULT 'obligatorio'"),
         ("company", "mutual_code", "VARCHAR DEFAULT '00'"),
         ("company", "mutual_rate", "FLOAT DEFAULT 0"),
         ("company", "ccaf_code", "VARCHAR DEFAULT '00'"),

@@ -47,6 +47,7 @@ class EmployeeInput(BaseModel):
     health_institution: str = "07"
     health_plan_currency: str = "1"
     health_contract_number: str = ""
+    cesantia_mode: str = "obligatorio"
 
 
 class PayrollInput(BaseModel):
@@ -335,6 +336,7 @@ def get_payrolls(db: Session = Depends(get_db)):
             "health_amount": p.health_amount,
             "unemployment_amount": p.unemployment_amount,
             "cesantia_employer_amount": p.cesantia_employer_amount or 0.0,
+            "cesantia_mode": p.cesantia_mode or "obligatorio",
             "mutual_amount": p.mutual_amount or 0.0,
             "employer_cost": p.employer_cost or 0.0,
             "uf_value": p.uf_value or 0.0,
@@ -408,7 +410,13 @@ def calculate_payroll(data: PayrollInput, db: Session = Depends(get_db)):
         else:
             health_amount = round(max(renta_salud * SALUD_TASA, emp.health_plan_value or 0), 2)
 
-        if emp.contract_type == "Indefinido":
+        cesantia_mode = emp.cesantia_mode or "obligatorio"
+        if cesantia_mode == "exento":
+            # Sueldo empresarial sin contrato: no hay cotización de cesantía.
+            # En Previred se informa con ceros (campos 100 a 102).
+            unemployment_amount = 0.0
+            cesantia_empleador = 0.0
+        elif emp.contract_type == "Indefinido":
             unemployment_amount = round(renta_cesantia * CESANTIA_TRABAJADOR_INDEFINIDO, 2)
             cesantia_empleador = round(renta_cesantia * CESANTIA_EMPLEADOR_INDEFINIDO, 2)
         else:
@@ -430,6 +438,7 @@ def calculate_payroll(data: PayrollInput, db: Session = Depends(get_db)):
         afp_rate=afp_rate, afp_amount=afp_amount, sis_amount=sis_amount,
         health_amount=health_amount, unemployment_amount=unemployment_amount,
         cesantia_employer_amount=cesantia_empleador, mutual_amount=mutual_amount,
+        cesantia_mode=emp.cesantia_mode or "obligatorio",
         employer_cost=employer_cost, uf_value=uf_periodo,
         retention_amount=retention, net_salary=net_salary
     )

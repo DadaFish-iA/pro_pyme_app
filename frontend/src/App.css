@@ -528,3 +528,15 @@ td {
   .btn-icon { width: 32px; height: 32px; }
   .btn-icon svg { width: 14px; height: 14px; }
 }
+
+/* ---------- Notas de la liquidación ---------- */
+.liq-nota {
+  margin: 12px 0 0; padding: 10px 12px; border-radius: 6px; font-size: 0.72rem;
+  line-height: 1.45; color: #fcd34d; background: rgba(250, 204, 21, 0.07);
+  border: 1px solid rgba(250, 204, 21, 0.25);
+}
+.aviso-inline {
+  margin: 0 0 15px; padding: 10px 12px; border-radius: 6px; font-size: 0.72rem;
+  line-height: 1.45; color: #fcd34d; background: rgba(250, 204, 21, 0.07);
+  border: 1px solid rgba(250, 204, 21, 0.25);
+}

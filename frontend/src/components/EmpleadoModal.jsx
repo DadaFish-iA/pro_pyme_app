@@ -11,6 +11,7 @@ const VACIO = {
   sex: '', nationality: '0', pension_regime: 'AFP', family_allowance_tranche: 'D',
   afp_code: 'Habitat', health_institution: '07',
   health_plan_value: '', health_plan_currency: '1', health_contract_number: '',
+  cesantia_mode: 'obligatorio',
 }
 
 export default function EmpleadoModal({ employee, company, onClose, onSaved }) {
@@ -180,6 +181,14 @@ export default function EmpleadoModal({ employee, company, onClose, onSaved }) {
 
           <div className="form-grid">
             <div className="form-group">
+              <label>Seguro de cesantía</label>
+              <select value={form.cesantia_mode} onChange={(e) => setForm({ ...form, cesantia_mode: e.target.value })}>
+                <option value="obligatorio">Obligatorio (trabajador dependiente)</option>
+                <option value="exento">No afecto — sueldo empresarial</option>
+                <option value="voluntario">No afecto, pero cotizando igual</option>
+              </select>
+            </div>
+            <div className="form-group">
               <label>Tramo asignación familiar</label>
               <select value={form.family_allowance_tranche} onChange={(e) => setForm({ ...form, family_allowance_tranche: e.target.value })}>
                 <option value="A">Primer tramo</option>
@@ -189,6 +198,14 @@ export default function EmpleadoModal({ employee, company, onClose, onSaved }) {
               </select>
             </div>
           </div>
+
+          {form.cesantia_mode !== 'obligatorio' && (
+            <div className="aviso-inline">
+              {form.cesantia_mode === 'exento'
+                ? 'Sin contrato de trabajo no hay cotización de cesantía: se informará en cero en Previred y la liquidación lo dejará por escrito.'
+                : 'Se cotizará igual que un dependiente. Ojo: el formato de Previred no distingue un aporte voluntario de uno obligatorio.'}
+            </div>
+          )}
 
           {preview.bruto > 0 && (
             <div className="preview-box">

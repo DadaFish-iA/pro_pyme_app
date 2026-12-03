@@ -86,6 +86,18 @@ export default function LiquidacionDetalle({ payroll, company, onClose, onDescar
           <strong>{formatMoney(payroll.net_salary)}</strong>
         </div>
 
+        {payroll.cesantia_mode === 'exento' && (
+          <p className="liq-nota">
+            Trabajador no afecto al seguro de cesantía (sueldo empresarial): no se descuenta
+            cotización y se informa en cero en Previred.
+          </p>
+        )}
+        {payroll.cesantia_mode === 'voluntario' && (
+          <p className="liq-nota">
+            Aporte al seguro de cesantía efectuado de forma voluntaria por el empleador.
+          </p>
+        )}
+
         {!esHonorarios && (
           <div className="liq-block" style={{ marginTop: '14px' }}>
             <h3>Aportes del empleador</h3>

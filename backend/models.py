@@ -38,6 +38,8 @@ class Employee(Base):
     health_plan_currency = Column(String, default="1")     # 1 pesos | 2 UF
     health_contract_number = Column(String, default="")    # FUN
     contract_type = Column(String)
+    # obligatorio | exento (sueldo empresarial) | voluntario
+    cesantia_mode = Column(String, default="obligatorio")
     base_salary = Column(Float)
 
     payrolls = relationship("Payroll", back_populates="employee", cascade="all, delete-orphan")
@@ -62,6 +64,7 @@ class Payroll(Base):
     health_amount = Column(Float)
     unemployment_amount = Column(Float)                    # cesantía del trabajador
     cesantia_employer_amount = Column(Float, default=0.0)  # cesantía del empleador
+    cesantia_mode = Column(String, default="obligatorio")  # cómo se trató la cesantía
     mutual_amount = Column(Float, default=0.0)             # accidentes del trabajo
     employer_cost = Column(Float, default=0.0)             # costo total para la empresa
     retention_amount = Column(Float, default=0.0)          # retención de honorarios
